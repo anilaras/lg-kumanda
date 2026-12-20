@@ -31,6 +31,9 @@ Hazır derlenmiş sürümler **[Releases](../../releases)** sayfasında:
 | Windows 10/11 (64 bit) | `lg-kumanda-windows-x86_64.zip` | Zip'i açıp `lg-kumanda.exe`'yi çalıştırın |
 | Linux (64 bit) | `lg-kumanda-linux-x86_64.tar.gz` | Arşivi açıp `./lg-kumanda` komutunu çalıştırın |
 
+Linux'ta, açtığınız klasörde `./install.sh` komutunu çalıştırırsanız **LG Kumanda** ikonuyla birlikte
+uygulama menüsüne eklenir. Yalnızca sizin kullanıcınız için kurar, `sudo` gerekmez.
+
 İki sürüm de kendi başına çalışır. Linux sürümünde FFmpeg programın içine gömülüdür, Windows
 zip'inde ise FFmpeg DLL'leri hazır gelir.
 
@@ -145,6 +148,7 @@ sunucularına bağlanmaz.
 | `src/audio.rs` | Linux ses çıkışı (PulseAudio/PipeWire veya ALSA) |
 | `src/audio_windows.rs` | Windows ses çıkışı (WASAPI) |
 | `src/i18n.rs` | Türkçe / İngilizce metinler |
+| `assets/make_icon.py` | Uygulama ikonunu (`icon.png`, `icon.ico`) üretir |
 
 ## Sorun giderme
 

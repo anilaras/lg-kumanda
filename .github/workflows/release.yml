@@ -50,6 +50,7 @@ jobs:
           d=lg-kumanda-linux-x86_64
           mkdir "$d"
           cp target/release/lg-kumanda README.md README.tr.md LICENSE "$d/"
+          cp assets/icon.png assets/lg-kumanda.desktop assets/install.sh "$d/"
           strip "$d/lg-kumanda"
           tar czf "$d.tar.gz" "$d"
 

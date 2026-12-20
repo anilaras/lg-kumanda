@@ -1,6 +1,6 @@
 [package]
 name = "lg-kumanda"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/anilaras/lg-kumanda"
@@ -23,6 +23,10 @@ libloading = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 cpal = "0.15"
+
+# Windows .exe dosyasına ikon gömmek için
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 [features]
 # Release derlemelerinde FFmpeg'i programın içine statik gömer

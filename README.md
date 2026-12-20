@@ -31,6 +31,9 @@ Ready-to-run builds are on the **[Releases](../../releases)** page:
 | Windows 10/11 (64-bit) | `lg-kumanda-windows-x86_64.zip` | Extract the zip and run `lg-kumanda.exe` |
 | Linux (64-bit) | `lg-kumanda-linux-x86_64.tar.gz` | Extract and run `./lg-kumanda` |
 
+On Linux, run `./install.sh` from the extracted folder to add **LG Kumanda** (with its icon) to your
+application menu. It installs for the current user only and does not need `sudo`.
+
 Both builds are self-contained: FFmpeg is statically linked into the Linux binary and its DLLs
 are included in the Windows zip.
 
@@ -145,6 +148,7 @@ connects to the internet or to LG servers.
 | `src/audio.rs` | Linux audio output (PulseAudio/PipeWire or ALSA) |
 | `src/audio_windows.rs` | Windows audio output (WASAPI) |
 | `src/i18n.rs` | English / Turkish texts |
+| `assets/make_icon.py` | Generates the app icon (`icon.png`, `icon.ico`) |
 
 ## Troubleshooting
 

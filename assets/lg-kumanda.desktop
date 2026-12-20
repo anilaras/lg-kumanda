@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=LG Kumanda
+GenericName=LG TV Remote
+Comment=Remote control and live-TV viewer for LG NetCast Smart TVs
+Comment[tr]=LG NetCast Smart TV'ler için kumanda ve canlı yayın izleyici
+Exec=lg-kumanda
+Icon=lg-kumanda
+Terminal=false
+Categories=AudioVideo;Video;TV;
+Keywords=LG;TV;remote;kumanda;NetCast;
+StartupWMClass=lg-kumanda
