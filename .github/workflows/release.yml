@@ -74,8 +74,8 @@ jobs:
           assets=$(gh release view latest -R BtbN/FFmpeg-Builds --json assets --jq '.assets[].name' \
                    | grep -E '^ffmpeg-n8\.[0-9.]+-latest-win64-lgpl-shared-8\.[0-9.]+\.zip$')
           echo "$assets"
-          name=$(echo "$assets" | grep -E '^ffmpeg-n8\.0-' | head -1)
-          [ -z "$name" ] && name=$(echo "$assets" | sort -V | tail -1)
+          name=$(echo "$assets" | { grep -E '^ffmpeg-n8\.0-' || true; } | head -1)
+          if [ -z "$name" ]; then name=$(echo "$assets" | sort -V | tail -1); fi
           echo "Using $name"
           gh release download latest -R BtbN/FFmpeg-Builds -p "$name"
           7z x "$name" -offmpeg > /dev/null
