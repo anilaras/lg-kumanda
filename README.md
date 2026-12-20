@@ -1,137 +1,172 @@
-# LG Kumanda
+# LG Remote (lg-kumanda)
 
-LG'nin desteğini kestiği ve uygulama mağazalarından kaldırdığı **LG TV Remote** Android
-uygulamasının Linux için sıfırdan yazılmış hâli. **LG NetCast (2012–2013) Smart TV'leri**
-(ör. 42LA640S) bilgisayardan kontrol etmenizi ve TV yayınını bilgisayarda izlemenizi sağlar.
+**[Türkçe](README.tr.md)** | English
 
-Rust ile yazılmıştır; her şey tek pencerede çalışır, harici oynatıcı (mpv, VLC vb.) gerekmez.
+A desktop remote control and live-TV viewer for **LG NetCast (2012–2013) Smart TVs**, for
+**Linux and Windows**. It replaces the official *LG TV Remote* Android app, which LG has
+discontinued and removed from app stores.
 
-## Özellikler
+Written in Rust. Everything runs in a single window and no external player (mpv, VLC, …) is needed.
+The interface is available in English and Turkish.
 
-- **Otomatik TV bulma** — ağdaki LG TV'leri kendiliğinden bulur
-- **Eşleştirme** — TV ekranında çıkan anahtarla bir kez eşleştirilir, sonra hatırlanır
-- **Tam kumanda** — güç, kaynak, Home, menü, yön tuşları, OK/Geri/Çıkış, ses, kanal, sayılar,
-  renkli tuşlar, medya tuşları
-- **Fare alanı** — sürükleyince TV'deki imleç hareket eder, tıklayınca seçer, tekerlek kaydırır
-- **Yazı gönderme** — TV'de açık arama kutusuna bilgisayar klavyesiyle yazı yazar
-- **Kanal listesi** — listeden tıklayarak kanal değiştirme
-- **TV yayınını izleme** — TV görüntüsü ve sesi uygulamanın içinde oynar (orijinal uygulamadaki
-  "2nd TV" özelliği); tam ekran desteklenir
-- **Klavye kısayolları** — kumandayı klavyeyle kullanabilirsiniz
+## Features
 
-## Desteklenen TV'ler
+- **Automatic TV discovery**: finds LG TVs on your local network
+- **Pairing**: pair once with the key shown on the TV screen; the app remembers it
+- **Full remote**: power, input, Home, menus, arrows, OK/Back/Exit, volume, channels,
+  number pad, color keys and media keys
+- **Touchpad**: drag to move the TV pointer, click to select, scroll with the wheel
+- **Text input**: type into the TV's search boxes with your computer keyboard
+- **Channel list**: switch channels by clicking a list entry
+- **Watch TV on your computer**: picture and sound play inside the app (the original app's
+  "2nd TV" feature), with fullscreen support
+- **Keyboard shortcuts** for the remote buttons
 
-2012–2013 yılı LG NetCast Smart TV'ler (orijinal "LG TV Remote" uygulamasıyla çalışan modeller).
-webOS işletim sistemli (2014 ve sonrası) TV'ler farklı bir protokol kullanır ve desteklenmez.
+## Download
 
-TV yayınını izleme özelliği, orijinal uygulamada da yalnızca bunu destekleyen modellerde vardı.
+Ready-to-run builds are on the **[Releases](../../releases)** page:
 
-## Kurulum
+| System | File | How to run |
+|---|---|---|
+| Windows 10/11 (64-bit) | `lg-kumanda-windows-x86_64.zip` | Extract the zip and run `lg-kumanda.exe` |
+| Linux (64-bit) | `lg-kumanda-linux-x86_64.tar.gz` | Extract and run `./lg-kumanda` |
 
-### Gereken paketler (Ubuntu / Debian)
+Both builds are self-contained: FFmpeg is statically linked into the Linux binary and its DLLs
+are included in the Windows zip.
+
+> **Windows:** on first start, Windows Firewall may ask for network access. Allow it on
+> *private networks*; the app needs it to find the TV and receive the live stream.
+
+## Supported TVs
+
+LG NetCast Smart TVs from 2012–2013, which are the models that worked with the original *LG TV
+Remote* app (tested with a 42LA640S). webOS TVs (2014 and later) use a different protocol and are
+not supported.
+
+The live-TV feature only works on models where the original app supported it.
+
+## Usage
+
+1. Turn on the TV and make sure the computer and the TV are on the same network.
+2. Start the app. It searches for the TV automatically. If nothing is found, type the TV's IP
+   address into the box at the top.
+3. Click **Show key on TV**, type the number that appears on the TV, and click **Pair**.
+4. Use the remote on the right, or click **▶ Watch TV** at the bottom to watch the TV picture.
+
+The pairing key is stored in the user config folder (`~/.config/lg-kumanda/config.json` on Linux,
+`%APPDATA%\lg-kumanda\config.json` on Windows), so you only pair once. To switch TVs, click
+**Change TV / re-pair**. The 🌐 button in the top-right corner switches the language.
+
+### Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| Arrow keys | Navigate |
+| Enter | OK |
+| Backspace | Back |
+| Esc | Exit (leaves fullscreen when in fullscreen) |
+| `+` / `−` | Volume up / down |
+| M | Mute |
+| Page Up / Page Down | Channel up / down |
+| H | Home |
+| 0–9 | Numbers |
+| F / F11 / double-click video | Fullscreen |
+
+### Command line
+
+```bash
+lg-kumanda --discover    # list LG TVs on the network
+```
+
+## Building from source
+
+### Linux (Ubuntu / Debian)
 
 ```bash
 sudo apt install cargo libclang-dev pkg-config \
   libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
-```
-
-Ses için PulseAudio veya PipeWire (yoksa ALSA) kullanılır; bunlar masaüstü sistemlerde zaten kuruludur.
-
-### Derleme
-
-```bash
-git clone <bu-repo-adresi>
-cd lg-kumanda
 cargo build --release
 ```
 
-Çalıştırılabilir dosya: `target/release/lg-kumanda`
+The binary is `target/release/lg-kumanda`. Audio goes through PulseAudio / PipeWire, with ALSA as a
+fallback.
 
-## Kullanım
+### Windows
 
-```bash
-./target/release/lg-kumanda
+You need Rust (MSVC toolchain), LLVM (for `libclang`) and an FFmpeg 8 *shared* build with headers
+and import libraries (for example from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)).
+
+```powershell
+$env:FFMPEG_DIR = "C:\path\to\ffmpeg-n8.x-win64-lgpl-shared"
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+cargo build --release
 ```
 
-1. TV'yi açın; bilgisayar ve TV aynı ağda olmalı.
-2. Program TV'yi otomatik arar. Bulamazsa üstteki kutuya TV'nin IP adresini yazın.
-3. **"TV'de anahtarı göster"** düğmesine basın, TV ekranında çıkan sayıyı yazıp **Eşleştir**'e basın.
-4. Artık sağdaki kumandayı kullanabilir, alttaki **"▶ TV yayınını izle"** ile yayını açabilirsiniz.
+Copy the FFmpeg `bin\*.dll` files next to `lg-kumanda.exe`.
 
-Eşleştirme bilgisi `~/.config/lg-kumanda/config.json` dosyasında saklanır; sonraki açılışlarda
-tekrar sorulmaz. Başka bir TV'ye geçmek için üstteki **"TV değiştir / yeniden eşleştir"**'e basın.
+See [`.github/workflows/release.yml`](.github/workflows/release.yml) for the exact steps used
+to build the releases.
 
-### Klavye kısayolları
+## How it works
 
-| Tuş | İşlev |
+The app speaks the same local-network protocol as the original Android app
+(`com.lge.tv.remoteapps`, version 5.4). It only talks to the TV on your local network and never
+connects to the internet or to LG servers.
+
+| Task | Protocol |
 |---|---|
-| Ok tuşları | Yön |
-| Enter | OK |
-| Backspace | Geri |
-| Esc | Çıkış (tam ekrandayken tam ekrandan çıkar) |
-| `+` / `−` | Ses aç / kıs |
-| M | Sessiz |
-| Page Up / Page Down | Kanal + / − |
-| H | Home |
-| 0–9 | Sayılar |
-| F / F11 / videoya çift tıklama | Tam ekran |
+| Discovery | UDP broadcast to port 9740. Packet: `[crc32][version=1][length][MAC]["_lg_roap"]["Android"]` (big-endian). The TV replies with its model name and MAC |
+| Show pairing key | `POST :8080/roap/api/auth` with `<auth><type>AuthKeyReq</type></auth>` |
+| Pair | `<auth><type>AuthReq</type><value>KEY</value></auth>`; the reply contains a `<session>` |
+| Key press | `POST /roap/api/command` with `<command><name>HandleKeyInput</name><value>CODE</value></command>` |
+| Pointer, click, wheel | `HandleTouchMove` (x, y), `HandleTouchClick` and `HandleTouchWheel` (up/down) commands |
+| Text | `POST /roap/api/event` with `<event><name>TextEdited</name><state>EditEnd</state><value>…</value></event>` |
+| Read data | `GET /roap/api/data?target=cur_channel`, `channel_list`, `caps` or `securedKey` |
+| Change channel | `HandleChannelChange` (major, minor, sourceIndex, physicalNum) |
 
-### Komut satırı
+### Live TV
 
-```bash
-./target/release/lg-kumanda --kesif    # ağdaki LG TV'leri listeler
-```
+1. The app reads `securedKey` from the TV and XORs it with a fixed mask
+   (`5aa1f411955f104a32297455fafd3718`) to get a 16-byte AES-128 key.
+2. It sends a `2ndTVStreaming` command (`value=start`, `duration=3000`, `fileNum=2`).
+3. While the stream is running, it sends a `2ndTVState` / `alive` event every 2 seconds.
+4. The TV serves an AES-128 encrypted HLS stream at `http://TV:8060/index.m3u8`.
+5. The app routes the playlist through a small built-in server that supplies the decryption key.
+   Video and audio are then decoded with FFmpeg and shown in the window.
 
-## Nasıl çalışır?
+### Source layout
 
-Orijinal Android uygulamasının (`com.lge.tv.remoteapps`, sürüm 5.4) kullandığı ağ protokolü
-incelenip aynen yeniden uygulanmıştır. TV ile iletişim tamamen yerel ağda olur; internete
-veya LG sunucularına hiçbir bağlantı yapılmaz.
-
-| İş | Protokol |
+| File | Contents |
 |---|---|
-| TV bulma | UDP yayını → TV:9740. Paket: `[crc32][sürüm=1][uzunluk][MAC][“_lg_roap”][“Android”]` (big-endian). TV model adı ve MAC adresiyle cevap verir |
-| Anahtarı göster | `POST :8080/roap/api/auth` → `<auth><type>AuthKeyReq</type></auth>` |
-| Eşleştirme | `<auth><type>AuthReq</type><value>ANAHTAR</value></auth>` → cevapta `<session>` |
-| Tuş gönderme | `POST /roap/api/command` → `<command><name>HandleKeyInput</name><value>KOD</value></command>` |
-| İmleç / tıklama / tekerlek | `HandleTouchMove` (x, y), `HandleTouchClick`, `HandleTouchWheel` (up/down) komutları |
-| Yazı | `POST /roap/api/event` → `<event><name>TextEdited</name><state>EditEnd</state><value>…</value></event>` |
-| Veri okuma | `GET /roap/api/data?target=cur_channel`, `channel_list`, `caps`, `securedKey` |
-| Kanal değiştirme | `HandleChannelChange` (major, minor, sourceIndex, physicalNum) |
+| `src/main.rs` | User interface (egui) and the background worker |
+| `src/roap.rs` | TV protocol layer and key codes |
+| `src/discovery.rs` | TV discovery |
+| `src/stream.rs` | Live TV: key server, HLS decoding, audio/video timing |
+| `src/audio.rs` | Linux audio output (PulseAudio/PipeWire or ALSA) |
+| `src/audio_windows.rs` | Windows audio output (WASAPI) |
+| `src/i18n.rs` | English / Turkish texts |
 
-### TV yayını
+## Troubleshooting
 
-1. TV'den `securedKey` alınır; sabit bir maskeyle XOR'lanarak 16 baytlık AES-128 anahtarı elde edilir.
-2. `2ndTVStreaming` komutu (`value=start`, `duration=3000`, `fileNum=2`) gönderilir.
-3. Yayın sürdüğü müddetçe 2 saniyede bir `2ndTVState / alive` olayı gönderilir.
-4. TV, `http://TV:8060/index.m3u8` adresinden AES-128 ile şifrelenmiş bir HLS akışı sunar.
-5. Program bu akışı kendi içindeki küçük bir sunucudan geçirerek şifresini çözer; video ve ses
-   FFmpeg kütüphaneleriyle çözülüp pencerede ve hoparlörde oynatılır.
+- **TV not found:** make sure the TV is on and on the same network as the computer. You can look
+  up the TV's IP address in its network settings and type it in. On Windows, check that the app is
+  allowed through the firewall.
+- **Pairing fails:** if the TV has a setting such as *Network → LG Apps / Smartphone Remote*, make
+  sure it is turned on.
+- **Live TV does not start:** run the app from a terminal and check its messages. If the model does
+  not support streaming, you will see a "no index.m3u8" error.
 
-### Kod yapısı
+## License
 
-| Dosya | İçerik |
-|---|---|
-| `src/main.rs` | Arayüz (egui) ve arka plan işçisi |
-| `src/roap.rs` | TV ile konuşan protokol katmanı, tuş kodları |
-| `src/discovery.rs` | TV bulma |
-| `src/stream.rs` | Yayın: anahtar sunucusu, HLS çözme, görüntü/ses zamanlaması |
-| `src/audio.rs` | Ses çıkışı (PulseAudio/PipeWire veya ALSA) |
+[MIT](LICENSE).
 
-## Sorun giderme
-
-- **TV bulunamıyor:** TV açık mı, bilgisayarla aynı ağda mı? IP adresini TV'nin ağ ayarlarından
-  bakıp elle girebilirsiniz.
-- **Eşleştirme olmuyor:** TV'de *Ağ → LG Uygulamaları / Akıllı Telefon Kumandası* gibi bir
-  ayar varsa açık olmalı.
-- **Yayın açılmıyor:** Programı terminalden başlatıp çıkan mesajlara bakın. Model bu özelliği
-  desteklemiyorsa "index.m3u8 yok" hatası görünür.
-
-## Yasal not
-
-Bu proje LG Electronics ile bağlantılı değildir ve LG tarafından desteklenmez. "LG" LG Electronics'in
-ticari markasıdır. Program, desteği sona ermiş cihazlarla birlikte çalışabilirlik amacıyla
-yazılmıştır; orijinal uygulamadan herhangi bir kod, görsel veya dosya içermez.
-
-Gömülü yazı tipi (Noto Sans Symbols 2) SIL Open Font License 1.1 ile lisanslıdır — bkz.
+The Windows release bundles FFmpeg DLLs, which are licensed under the LGPL; the Linux release
+statically links an LGPL build of FFmpeg ([ffmpeg.org](https://ffmpeg.org)). The embedded
+symbol font (Noto Sans Symbols 2) is licensed under the SIL Open Font License 1.1; see
 `assets/FONT-LICENSE.txt`.
+
+## Disclaimer
+
+This project is not affiliated with or endorsed by LG Electronics. "LG" is a trademark of LG
+Electronics. The app was written so that discontinued devices keep working with current computers.
+It does not contain any code, images or files from the original app.

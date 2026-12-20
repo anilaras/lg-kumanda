@@ -1,0 +1,133 @@
+name: Build & Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux x86_64
+    # Eski glibc ile derlemek, programın daha çok dağıtımda çalışmasını sağlar
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y nasm pkg-config clang libclang-dev
+
+      - name: Build minimal static FFmpeg (LGPL)
+        run: |
+          git clone --depth 1 --branch release/8.0 https://github.com/FFmpeg/FFmpeg.git ffsrc
+          cd ffsrc
+          ./configure --prefix="$HOME/ffmpeg" \
+            --enable-static --disable-shared --enable-pic \
+            --disable-programs --disable-doc --disable-autodetect --disable-everything \
+            --disable-avdevice --disable-avfilter --disable-swresample \
+            --enable-decoder=h264,hevc,mpeg2video,aac,aac_latm,mp3,mp2,ac3 \
+            --enable-parser=h264,hevc,aac,aac_latm,mpegaudio,mpegvideo,ac3 \
+            --enable-demuxer=hls,mpegts,mov,aac,mp3 \
+            --enable-protocol=file,http,tcp,crypto,hls
+          make -j"$(nproc)"
+          make install
+
+      - name: Build
+        env:
+          PKG_CONFIG_PATH: /home/runner/ffmpeg/lib/pkgconfig
+        run: cargo build --release --features static-ffmpeg
+
+      - name: Package
+        run: |
+          echo "Dynamic dependencies:"; ldd target/release/lg-kumanda
+          d=lg-kumanda-linux-x86_64
+          mkdir "$d"
+          cp target/release/lg-kumanda README.md README.tr.md LICENSE "$d/"
+          strip "$d/lg-kumanda"
+          tar czf "$d.tar.gz" "$d"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: lg-kumanda-linux-x86_64.tar.gz
+
+  windows:
+    name: Windows x86_64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Download FFmpeg 8 (LGPL, shared)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=$(gh release view latest -R BtbN/FFmpeg-Builds --json assets --jq '.assets[].name' \
+                   | grep -E '^ffmpeg-n8\.[0-9.]+-latest-win64-lgpl-shared-8\.[0-9.]+\.zip$')
+          echo "$assets"
+          name=$(echo "$assets" | grep -E '^ffmpeg-n8\.0-' | head -1)
+          [ -z "$name" ] && name=$(echo "$assets" | sort -V | tail -1)
+          echo "Using $name"
+          gh release download latest -R BtbN/FFmpeg-Builds -p "$name"
+          7z x "$name" -offmpeg > /dev/null
+          dir="$PWD/ffmpeg/${name%.zip}"
+          ls "$dir" "$dir/lib"
+          echo "FFMPEG_DIR=$(cygpath -w "$dir")" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          LIBCLANG_PATH: C:\Program Files\LLVM\bin
+        run: cargo build --release
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $d = "lg-kumanda-windows-x86_64"
+          New-Item -ItemType Directory $d | Out-Null
+          Copy-Item target\release\lg-kumanda.exe, README.md, README.tr.md, LICENSE $d
+          Copy-Item "$env:FFMPEG_DIR\bin\*.dll" $d
+          if (Test-Path "$env:FFMPEG_DIR\LICENSE.txt") { Copy-Item "$env:FFMPEG_DIR\LICENSE.txt" "$d\FFMPEG-LICENSE.txt" }
+          Get-ChildItem $d
+          Compress-Archive -Path $d -DestinationPath "$d.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: lg-kumanda-windows-x86_64.zip
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## Downloads / İndirme
+
+          | System / Sistem | File / Dosya |
+          |---|---|
+          | Windows 10/11 (64-bit) | `lg-kumanda-windows-x86_64.zip` → extract, run `lg-kumanda.exe` |
+          | Linux (64-bit) | `lg-kumanda-linux-x86_64.tar.gz` → extract, run `./lg-kumanda` |
+
+          Remote control and live-TV viewer for LG NetCast (2012–2013) Smart TVs.
+          LG NetCast (2012–2013) Smart TV'ler için kumanda ve canlı yayın izleyici.
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "LG Kumanda $GITHUB_REF_NAME" --notes-file notes.md

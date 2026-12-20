@@ -11,6 +11,7 @@
 //! pencereye ve ses kartına gönderiliyor.
 
 use crate::audio::AudioOut;
+use crate::i18n::L;
 use crate::roap::{LgTv, STREAM_PORT};
 use ffmpeg_next as ffmpeg;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -39,7 +40,7 @@ impl StreamShared {
         Arc::new(StreamShared {
             frame: Mutex::new(None),
             frame_seq: AtomicU64::new(0),
-            status: Mutex::new("Başlatılıyor…".into()),
+            status: Mutex::new(L("Başlatılıyor…", "Starting…").into()),
             running: AtomicBool::new(true),
             stop: AtomicBool::new(false),
             volume_bits: AtomicU32::new(1.0f32.to_bits()),
@@ -68,7 +69,7 @@ pub fn start(tv: LgTv, source: Option<i32>, shared: Arc<StreamShared>, repaint: 
         if let Err(e) = run(&tv, source, &shared, repaint.clone()) {
             shared.set_status(format!("⚠ {e}"));
         } else {
-            shared.set_status("Yayın durdu");
+            shared.set_status(L("Yayın durdu", "Stream stopped"));
         }
         shared.running.store(false, Ordering::Relaxed);
         *shared.frame.lock().unwrap() = None;
@@ -78,7 +79,7 @@ pub fn start(tv: LgTv, source: Option<i32>, shared: Arc<StreamShared>, repaint: 
 }
 
 fn run(tv: &LgTv, source: Option<i32>, shared: &Arc<StreamShared>, repaint: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
-    shared.set_status("Akış anahtarı alınıyor…");
+    shared.set_status(L("Akış anahtarı alınıyor…", "Getting stream key…"));
     let key = match tv.stream_key() {
         Ok(k) => Some(k),
         Err(e) => {
@@ -90,7 +91,7 @@ fn run(tv: &LgTv, source: Option<i32>, shared: &Arc<StreamShared>, repaint: Arc<
     let tv_playlist = format!("http://{}:{}/index.m3u8", tv.ip, STREAM_PORT);
     let server = KeyServer::start(key, tv_playlist.clone())?;
 
-    shared.set_status("TV'ye yayın komutu gönderiliyor…");
+    shared.set_status(L("TV'ye yayın komutu gönderiliyor…", "Sending stream command to TV…"));
     tv.stream_control("start", source).map_err(|e| e.to_string())?;
 
     // Canlılık olayı (TVController.SendAliveEventThread: 2 sn aralıkla)
@@ -111,7 +112,7 @@ fn run(tv: &LgTv, source: Option<i32>, shared: &Arc<StreamShared>, repaint: Arc<
     };
 
     let result = (|| {
-        shared.set_status("TV yayını hazırlıyor…");
+        shared.set_status(L("TV yayını hazırlıyor…", "TV is preparing the stream…"));
         let deadline = Instant::now() + Duration::from_secs(50);
         loop {
             if shared.stopping() {
@@ -121,23 +122,23 @@ fn run(tv: &LgTv, source: Option<i32>, shared: &Arc<StreamShared>, repaint: Arc<
                 break;
             }
             if Instant::now() > deadline {
-                return Err("TV yayını başlatmadı (index.m3u8 yok). Bu model canlı yayını desteklemiyor olabilir.".to_string());
+                return Err(L("TV yayını başlatmadı (index.m3u8 yok). Bu model canlı yayını desteklemiyor olabilir.", "TV did not start the stream (no index.m3u8). This model may not support live streaming.").to_string());
             }
             thread::sleep(Duration::from_millis(250));
         }
         let url = format!("http://127.0.0.1:{}/live.m3u8", server.port);
         let mut failures = 0;
         while !shared.stopping() {
-            shared.set_status("Bağlanıyor…");
+            shared.set_status(L("Bağlanıyor…", "Connecting…"));
             match play(&url, shared, &repaint) {
                 Ok(()) => failures = 0,
                 Err(e) => {
                     failures += 1;
                     eprintln!("oynatma hatası: {e}");
                     if failures >= 5 {
-                        return Err(format!("oynatılamadı: {e}"));
+                        return Err(tr!("oynatılamadı: {e}", "playback failed: {e}"));
                     }
-                    shared.set_status(format!("Yeniden bağlanılıyor… ({e})"));
+                    shared.set_status(tr!("Yeniden bağlanılıyor… ({e})", "Reconnecting… ({e})"));
                 }
             }
             for _ in 0..20 {
@@ -189,7 +190,7 @@ impl KeyServer {
         // TV'nin playlist'i anahtarı "bu cihaz:8060/aes.key" adresinden isteyebilir; önce 8060.
         let server = tiny_http::Server::http(("0.0.0.0", STREAM_PORT))
             .or_else(|_| tiny_http::Server::http("0.0.0.0:0"))
-            .map_err(|e| format!("yerel sunucu açılamadı: {e}"))?;
+            .map_err(|e| tr!("yerel sunucu açılamadı: {e}", "could not open local server: {e}"))?;
         let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(STREAM_PORT);
         let server = Arc::new(server);
         let srv = server.clone();
@@ -332,10 +333,10 @@ fn play(url: &str, shared: &Arc<StreamShared>, repaint: &Arc<dyn Fn() + Send + S
     opts.set("extension_picky", "0");
     opts.set("rw_timeout", "15000000");
     opts.set("live_start_index", "-2");
-    let mut ictx = ffmpeg::format::input_with_dictionary(&url.to_string(), opts).map_err(|e| format!("akış açılamadı: {e}"))?;
+    let mut ictx = ffmpeg::format::input_with_dictionary(&url.to_string(), opts).map_err(|e| tr!("akış açılamadı: {e}", "could not open stream: {e}"))?;
 
     let (vidx, vtb, mut vdec) = {
-        let st = ictx.streams().best(ffmpeg::media::Type::Video).ok_or("akışta video yok")?;
+        let st = ictx.streams().best(ffmpeg::media::Type::Video).ok_or(L("akışta video yok", "no video in stream"))?;
         let tb = st.time_base();
         let ctx = ffmpeg::codec::context::Context::from_parameters(st.parameters()).map_err(|e| e.to_string())?;
         let dec = ctx.decoder().video().map_err(|e| e.to_string())?;
@@ -370,7 +371,7 @@ fn play(url: &str, shared: &Arc<StreamShared>, repaint: &Arc<dyn Fn() + Send + S
         thread::spawn(move || play_audio(arx, sh, clk))
     };
 
-    shared.set_status("Yayında");
+    shared.set_status(L("Yayında", "Live"));
     let mut scaler: Option<(ffmpeg::software::scaling::context::Context, ffmpeg::format::Pixel, u32, u32)> = None;
     let mut packet = ffmpeg::Packet::empty();
     let mut vframe = ffmpeg::frame::Video::empty();
@@ -382,7 +383,7 @@ fn play(url: &str, shared: &Arc<StreamShared>, repaint: &Arc<dyn Fn() + Send + S
             Ok(()) => {}
             Err(ffmpeg::Error::Eof) => break,
             Err(e) => {
-                result = Err(format!("okuma hatası: {e}"));
+                result = Err(tr!("okuma hatası: {e}", "read error: {e}"));
                 break;
             }
         }

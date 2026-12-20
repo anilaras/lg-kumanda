@@ -3,6 +3,7 @@
 //! Tüm ayrıntılar "LG TV Remote" 5.4 APK'sından (com.lge.tv.remoteapps) çıkarıldı:
 //! URLMaker, ContentMaker, RemoteKeyIndex, StreamingVideoView, EtcUtil.
 
+use crate::i18n::L;
 use regex::Regex;
 use std::collections::HashMap;
 use std::fmt;
@@ -54,9 +55,9 @@ pub enum RoapError {
 impl fmt::Display for RoapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RoapError::Network(s) => write!(f, "TV'ye ulaşılamadı: {s}"),
-            RoapError::NotPaired(s) => write!(f, "Eşleştirme gerekli: {s}"),
-            RoapError::Rejected(c, s) => write!(f, "TV isteği reddetti (HTTP {c}) {s}"),
+            RoapError::Network(s) => write!(f, "{}", tr!("TV'ye ulaşılamadı: {s}", "Cannot reach the TV: {s}")),
+            RoapError::NotPaired(s) => write!(f, "{}", tr!("Eşleştirme gerekli: {s}", "Pairing required: {s}")),
+            RoapError::Rejected(c, s) => write!(f, "{}", tr!("TV isteği reddetti (HTTP {c}) {s}", "TV rejected the request (HTTP {c}) {s}")),
             RoapError::Other(s) => write!(f, "{s}"),
         }
     }
@@ -168,7 +169,7 @@ impl LgTv {
     pub fn pair(&self, key: Option<&str>) -> Result<i64> {
         let key = match key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
             Some(k) => k,
-            None => self.pairing_key().ok_or_else(|| RoapError::NotPaired("anahtar yok".into()))?,
+            None => self.pairing_key().ok_or_else(|| RoapError::NotPaired(L("anahtar yok", "no key").into()))?,
         };
         let mut last = (0, String::new());
         for tag in ["type", "name"] {
@@ -188,7 +189,7 @@ impl LgTv {
                 return Ok(session);
             }
         }
-        Err(RoapError::NotPaired(format!("anahtar kabul edilmedi (HTTP {})", last.0)))
+        Err(RoapError::NotPaired(tr!("anahtar kabul edilmedi (HTTP {})", "key was not accepted (HTTP {})", last.0)))
     }
 
     fn ensure_session(&self) -> Result<()> {
@@ -228,7 +229,7 @@ impl LgTv {
     }
 
     pub fn key(&self, name: &str) -> Result<()> {
-        let code = key_code(name).ok_or_else(|| RoapError::Other(format!("bilinmeyen tuş {name}")))?;
+        let code = key_code(name).ok_or_else(|| RoapError::Other(tr!("bilinmeyen tuş {name}", "unknown key {name}")))?;
         self.command(&(node("name", "HandleKeyInput") + &node("value", code))).map(|_| ())
     }
 
@@ -278,7 +279,7 @@ impl LgTv {
             (code, body) = self.get(&path)?;
         }
         if code != 200 {
-            return Err(RoapError::Rejected(code, format!("'{target}' verisi alınamadı")));
+            return Err(RoapError::Rejected(code, tr!("'{target}' verisi alınamadı", "could not read '{target}'")));
         }
         Ok(body)
     }
@@ -321,11 +322,11 @@ impl LgTv {
             .unwrap()
             .captures(&xml)
             .map(|c| c[1].to_string())
-            .ok_or_else(|| RoapError::Other("TV akış anahtarı (securedKey) göndermedi".into()))?;
+            .ok_or_else(|| RoapError::Other(L("TV akış anahtarı (securedKey) göndermedi", "TV did not send a stream key (securedKey)").into()))?;
         if self.capabilities().iter().any(|c| c.eq_ignore_ascii_case("encryptedKey")) {
             hex = self.decrypt_message(&hex)?;
         }
-        let raw = hex_to_bytes(hex.trim()).ok_or_else(|| RoapError::Other("geçersiz akış anahtarı".into()))?;
+        let raw = hex_to_bytes(hex.trim()).ok_or_else(|| RoapError::Other(L("geçersiz akış anahtarı", "invalid stream key").into()))?;
         Ok(raw.iter().take(16).enumerate().map(|(i, b)| b ^ STREAM_KEY_MASK[i]).collect())
     }
 
@@ -334,7 +335,7 @@ impl LgTv {
         let key = self.pairing_key().unwrap_or_default();
         let pk = key.as_bytes();
         if pk.len() < 6 {
-            return Err(RoapError::Other("şifreli anahtar için 6 haneli eşleştirme anahtarı gerekli".into()));
+            return Err(RoapError::Other(L("şifreli anahtar için 6 haneli eşleştirme anahtarı gerekli", "a 6-digit pairing key is required for the encrypted key").into()));
         }
         let mut v: i32 = 0x7F00_0000;
         for (i, shift) in [(5, 20), (4, 16), (3, 12), (2, 8), (1, 4), (0, 0)] {
@@ -342,7 +343,7 @@ impl LgTv {
         }
         let v = (v ^ self.session().unwrap_or(0) as i32) as u32;
         let kb = v.to_be_bytes();
-        let enc = hex_to_bytes(hex).ok_or_else(|| RoapError::Other("geçersiz şifreli anahtar".into()))?;
+        let enc = hex_to_bytes(hex).ok_or_else(|| RoapError::Other(L("geçersiz şifreli anahtar", "invalid encrypted key").into()))?;
         let dec: Vec<u8> = enc.iter().enumerate().map(|(i, b)| !(b ^ kb[i % 4])).collect();
         Ok(String::from_utf8_lossy(&dec).into_owned())
     }

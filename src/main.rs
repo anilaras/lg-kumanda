@@ -1,12 +1,19 @@
 //! LG Kumanda — LG NetCast (2012-2013) Smart TV'ler için tek pencereli
 //! kumanda ve canlı yayın izleyici.
 
+// Windows'ta arkada konsol penceresi açılmasın
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+#[macro_use]
+mod i18n;
+#[cfg_attr(windows, path = "audio_windows.rs")]
 mod audio;
 mod discovery;
 mod roap;
 mod stream;
 
 use eframe::egui::{self, Color32, RichText, Vec2};
+use i18n::L;
 use roap::{Item, LgTv};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
@@ -24,6 +31,8 @@ struct Config {
     ip: Option<String>,
     pairing_key: Option<String>,
     stream_source: Option<i32>,
+    /// "tr" veya "en"; boşsa sistem dili
+    lang: Option<String>,
 }
 
 fn config_path() -> std::path::PathBuf {
@@ -73,7 +82,7 @@ struct Shared {
     pair_prompt: bool,
 }
 
-fn worker(rx: std::sync::mpsc::Receiver<Job>, shared: Arc<Mutex<Shared>>, ctx: egui::Context, mut cfg: Config) {
+fn worker(rx: std::sync::mpsc::Receiver<Job>, shared: Arc<Mutex<Shared>>, ctx: egui::Context) {
     let set_status = |s: String| {
         shared.lock().unwrap().status = s;
         ctx.request_repaint();
@@ -86,12 +95,12 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>, shared: Arc<Mutex<Shared>>, ctx: e
         let res: Result<(), String> = (|| {
             match job {
                 Job::Discover => {
-                    set_status("TV aranıyor…".into());
+                    set_status(L("TV aranıyor…", "Searching for TV…").into());
                     let devs = discovery::discover(Duration::from_secs(3));
                     let n = devs.len();
                     let mut s = shared.lock().unwrap();
                     s.devices = devs;
-                    s.status = if n == 0 { "TV bulunamadı. IP adresini elle girin.".into() } else { format!("{n} TV bulundu") };
+                    s.status = if n == 0 { L("TV bulunamadı. IP adresini elle girin.", "No TV found. Enter the IP address manually.").into() } else { tr!("{n} TV bulundu", "Found {n} TV(s)") };
                 }
                 Job::ShowKey(ip) => {
                     let tv = LgTv::new(&ip, None);
@@ -99,7 +108,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>, shared: Arc<Mutex<Shared>>, ctx: e
                     let mut s = shared.lock().unwrap();
                     s.tv = Some(tv);
                     s.pair_prompt = true;
-                    s.status = "TV ekranındaki eşleştirme anahtarını girin".into();
+                    s.status = L("TV ekranındaki eşleştirme anahtarını girin", "Enter the pairing key shown on the TV").into();
                 }
                 Job::Pair(ip, key) => {
                     let tv = match tv.filter(|t| t.ip == ip) {
@@ -107,6 +116,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>, shared: Arc<Mutex<Shared>>, ctx: e
                         None => LgTv::new(&ip, None),
                     };
                     tv.pair(Some(&key)).map_err(|e| e.to_string())?;
+                    let mut cfg = load_config();
                     cfg.ip = Some(ip);
                     cfg.pairing_key = tv.pairing_key();
                     save_config(&cfg);
@@ -114,10 +124,10 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>, shared: Arc<Mutex<Shared>>, ctx: e
                     s.tv = Some(tv);
                     s.paired = true;
                     s.pair_prompt = false;
-                    s.status = "✓ Eşleştirildi".into();
+                    s.status = L("✓ Eşleştirildi", "✓ Paired").into();
                 }
                 other => {
-                    let tv = tv.ok_or("Önce bir TV ile eşleştirin")?;
+                    let tv = tv.ok_or(L("Önce bir TV ile eşleştirin", "Pair with a TV first"))?;
                     let e = |r: roap::Result<()>| r.map_err(|e| e.to_string());
                     match other {
                         Job::Key(k) => e(tv.key(&k))?,
@@ -131,7 +141,7 @@ fn worker(rx: std::sync::mpsc::Receiver<Job>, shared: Arc<Mutex<Shared>>, ctx: e
                             let n = list.len();
                             let mut s = shared.lock().unwrap();
                             s.channels = list;
-                            s.status = format!("{n} kanal yüklendi");
+                            s.status = tr!("{n} kanal yüklendi", "Loaded {n} channels");
                         }
                         Job::Channel(ch) => e(tv.change_channel(&ch))?,
                         Job::Refresh => {
@@ -188,12 +198,12 @@ impl LgApp {
             s.paired = true;
             s.status = format!("TV: {ip}");
         } else {
-            shared.lock().unwrap().status = "TV ile eşleştirilmedi".into();
+            shared.lock().unwrap().status = L("TV ile eşleştirilmedi", "Not paired with a TV").into();
         }
         let (tx, rx) = channel();
         {
-            let (sh, ctx, c) = (shared.clone(), cc.egui_ctx.clone(), cfg.clone());
-            std::thread::spawn(move || worker(rx, sh, ctx, c));
+            let (sh, ctx) = (shared.clone(), cc.egui_ctx.clone());
+            std::thread::spawn(move || worker(rx, sh, ctx));
         }
         if cfg.pairing_key.is_none() {
             let _ = tx.send(Job::Discover);
@@ -246,7 +256,7 @@ impl LgApp {
             return;
         }
         let Some(tv) = self.shared.lock().unwrap().tv.clone() else {
-            self.shared.lock().unwrap().status = "⚠ Önce TV ile eşleştirin".into();
+            self.shared.lock().unwrap().status = L("⚠ Önce TV ile eşleştirin", "⚠ Pair with a TV first").into();
             return;
         };
         let sh = StreamShared::new();
@@ -304,7 +314,7 @@ impl LgApp {
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("📺 LG Kumanda").size(18.0).strong());
+                ui.label(RichText::new(L("📺 LG Kumanda", "📺 LG Remote")).size(18.0).strong());
                 ui.separator();
                 if busy {
                     ui.spinner();
@@ -314,13 +324,22 @@ impl LgApp {
                     ui.separator();
                     ui.label(RichText::new(&chname).color(Color32::LIGHT_BLUE));
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let en = i18n::english();
+                    if ui.button(if en { "🌐 Türkçe" } else { "🌐 English" }).clicked() {
+                        i18n::set_english(!en);
+                        self.cfg = load_config();
+                        self.cfg.lang = Some(if en { "tr" } else { "en" }.into());
+                        save_config(&self.cfg);
+                    }
+                });
             });
             if !paired || prompt {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.label("TV IP:");
                     ui.add(egui::TextEdit::singleline(&mut self.ip_input).desired_width(130.0));
-                    if ui.button("🔍 Ara").clicked() {
+                    if ui.button(L("🔍 Ara", "🔍 Search")).clicked() {
                         self.send(Job::Discover);
                     }
                     for d in &devices {
@@ -329,20 +348,20 @@ impl LgApp {
                         }
                     }
                     ui.separator();
-                    if ui.button("TV'de anahtarı göster").clicked() && !self.ip_input.trim().is_empty() {
+                    if ui.button(L("TV'de anahtarı göster", "Show key on TV")).clicked() && !self.ip_input.trim().is_empty() {
                         self.send(Job::ShowKey(self.ip_input.trim().to_string()));
                     }
-                    ui.label("Anahtar:");
+                    ui.label(L("Anahtar:", "Key:"));
                     let r = ui.add(egui::TextEdit::singleline(&mut self.key_input).desired_width(80.0));
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if (ui.button("Eşleştir").clicked() || enter) && !self.key_input.trim().is_empty() {
+                    if (ui.button(L("Eşleştir", "Pair")).clicked() || enter) && !self.key_input.trim().is_empty() {
                         self.send(Job::Pair(self.ip_input.trim().to_string(), self.key_input.trim().to_string()));
                     }
                 });
             } else {
                 ui.horizontal(|ui| {
-                    ui.small(format!("Bağlı TV: {}", self.cfg.ip.clone().unwrap_or_else(|| self.ip_input.clone())));
-                    if ui.small_button("TV değiştir / yeniden eşleştir").clicked() {
+                    ui.small(tr!("Bağlı TV: {}", "Connected TV: {}", self.cfg.ip.clone().unwrap_or_else(|| self.ip_input.clone())));
+                    if ui.small_button(L("TV değiştir / yeniden eşleştir", "Change TV / re-pair")).clicked() {
                         let mut s = self.shared.lock().unwrap();
                         s.paired = false;
                         s.pair_prompt = true;
@@ -370,14 +389,14 @@ impl LgApp {
                 };
 
                 ui.horizontal(|ui| {
-                    kb(ui, "⏻ Kapat", "POWER", full, Some(Color32::from_rgb(170, 20, 40)));
-                    kb(ui, "Kaynak", "INPUT", full, None);
+                    kb(ui, L("⏻ Kapat", "⏻ Power"), "POWER", full, Some(Color32::from_rgb(170, 20, 40)));
+                    kb(ui, L("Kaynak", "Input"), "INPUT", full, None);
                     kb(ui, "Home", "HOME", full, None);
                 });
                 ui.horizontal(|ui| {
-                    kb(ui, "Menü", "MENU", full, None);
-                    kb(ui, "Q.Menü", "QMENU", full, None);
-                    kb(ui, "Bilgi", "INFO", full, None);
+                    kb(ui, L("Menü", "Menu"), "MENU", full, None);
+                    kb(ui, L("Q.Menü", "Q.Menu"), "QMENU", full, None);
+                    kb(ui, L("Bilgi", "Info"), "INFO", full, None);
                 });
                 ui.add_space(8.0);
 
@@ -398,22 +417,22 @@ impl LgApp {
                     ui.end_row();
                 });
                 ui.horizontal(|ui| {
-                    kb(ui, "↩ Geri", "BACK", Vec2::new(132.0, 34.0), None);
-                    kb(ui, "Çıkış", "EXIT", Vec2::new(132.0, 34.0), None);
+                    kb(ui, L("↩ Geri", "↩ Back"), "BACK", Vec2::new(132.0, 34.0), None);
+                    kb(ui, L("Çıkış", "Exit"), "EXIT", Vec2::new(132.0, 34.0), None);
                 });
                 ui.add_space(8.0);
 
                 let s = Vec2::new(64.0, 34.0);
                 egui::Grid::new("volch").spacing([6.0, 6.0]).show(ui, |ui| {
-                    kb(ui, "Ses +", "VOL_UP", s, None);
-                    kb(ui, "Sessiz", "MUTE", s, None);
-                    kb(ui, "Kanal +", "CH_UP", s, None);
+                    kb(ui, L("Ses +", "Vol +"), "VOL_UP", s, None);
+                    kb(ui, L("Sessiz", "Mute"), "MUTE", s, None);
+                    kb(ui, L("Kanal +", "Ch +"), "CH_UP", s, None);
                     kb(ui, "Q.View", "PREV_CH", s, None);
                     ui.end_row();
-                    kb(ui, "Ses −", "VOL_DOWN", s, None);
-                    kb(ui, "Uyg.", "APPS", s, None);
-                    kb(ui, "Kanal −", "CH_DOWN", s, None);
-                    kb(ui, "Rehber", "GUIDE", s, None);
+                    kb(ui, L("Ses −", "Vol −"), "VOL_DOWN", s, None);
+                    kb(ui, L("Uyg.", "Apps"), "APPS", s, None);
+                    kb(ui, L("Kanal −", "Ch −"), "CH_DOWN", s, None);
+                    kb(ui, L("Rehber", "Guide"), "GUIDE", s, None);
                     ui.end_row();
                 });
                 ui.add_space(8.0);
@@ -428,7 +447,7 @@ impl LgApp {
                     }
                     kb(ui, "-", "DASH", n, None);
                     kb(ui, "0", "0", n, None);
-                    kb(ui, "Liste", "CH_LIST", n, None);
+                    kb(ui, L("Liste", "List"), "CH_LIST", n, None);
                     ui.end_row();
                 });
                 ui.add_space(6.0);
@@ -449,13 +468,13 @@ impl LgApp {
                 ui.add_space(10.0);
 
                 // Fare alanı
-                ui.label(RichText::new("Fare alanı").small().weak());
+                ui.label(RichText::new(L("Fare alanı", "Touchpad")).small().weak());
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(282.0, 120.0), egui::Sense::click_and_drag());
                 ui.painter().rect_filled(rect, 8.0, Color32::from_rgb(16, 18, 22));
                 ui.painter().text(
                     rect.center(),
                     egui::Align2::CENTER_CENTER,
-                    "sürükle: imleç · tıkla: seç · tekerlek: kaydır",
+                    L("sürükle: imleç · tıkla: seç · tekerlek: kaydır", "drag: pointer · click: select · wheel: scroll"),
                     egui::FontId::proportional(11.0),
                     Color32::GRAY,
                 );
@@ -487,9 +506,9 @@ impl LgApp {
 
                 // Yazı
                 ui.horizontal(|ui| {
-                    let r = ui.add(egui::TextEdit::singleline(&mut self.text_input).hint_text("TV'ye yazı gönder").desired_width(200.0));
+                    let r = ui.add(egui::TextEdit::singleline(&mut self.text_input).hint_text(L("TV'ye yazı gönder", "Send text to TV")).desired_width(200.0));
                     let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if ui.button("Gönder").clicked() || enter {
+                    if ui.button(L("Gönder", "Send")).clicked() || enter {
                         self.send(Job::Text(self.text_input.clone()));
                     }
                 });
@@ -497,7 +516,7 @@ impl LgApp {
 
                 // Kanal listesi
                 ui.horizontal(|ui| {
-                    if ui.button("Kanal listesi").clicked() {
+                    if ui.button(L("Kanal listesi", "Channel list")).clicked() {
                         self.show_channels = !self.show_channels;
                         if self.show_channels {
                             self.send(Job::LoadChannels);
@@ -516,7 +535,7 @@ impl LgApp {
                     }
                 }
                 ui.add_space(10.0);
-                ui.label(RichText::new("Klavye: oklar, Enter=OK, Backspace=Geri, +/− ses, M sessiz, PgUp/PgDn kanal, H home, 0-9, F tam ekran").small().weak());
+                ui.label(RichText::new(L("Klavye: oklar, Enter=OK, Backspace=Geri, +/− ses, M sessiz, PgUp/PgDn kanal, H home, 0-9, F tam ekran", "Keys: arrows, Enter=OK, Backspace=Back, +/− volume, M mute, PgUp/PgDn channel, H home, 0-9, F fullscreen")).small().weak());
             });
         });
     }
@@ -546,17 +565,17 @@ impl LgApp {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 if !streaming {
-                    if ui.add(egui::Button::new(RichText::new("▶ TV yayınını izle").size(15.0)).fill(Color32::from_rgb(40, 90, 150))).clicked() {
+                    if ui.add(egui::Button::new(RichText::new(L("▶ TV yayınını izle", "▶ Watch TV")).size(15.0)).fill(Color32::from_rgb(40, 90, 150))).clicked() {
                         self.start_stream(ctx);
                     }
-                } else if ui.button(RichText::new("■ Yayını durdur").size(15.0)).clicked() {
+                } else if ui.button(RichText::new(L("■ Yayını durdur", "■ Stop stream")).size(15.0)).clicked() {
                     self.stop_stream();
                 }
-                if ui.button(if self.fullscreen { "Tam ekrandan çık" } else { "⛶ Tam ekran" }).clicked() {
+                if ui.button(if self.fullscreen { L("Tam ekrandan çık", "Exit fullscreen") } else { L("⛶ Tam ekran", "⛶ Fullscreen") }).clicked() {
                     let f = !self.fullscreen;
                     self.set_fullscreen(ctx, f);
                 }
-                ui.label("Bilgisayar sesi:");
+                ui.label(L("Bilgisayar sesi:", "PC volume:"));
                 if ui.add(egui::Slider::new(&mut self.volume, 0.0..=2.0).show_value(false)).changed() {
                     if let Some((sh, _)) = &self.stream {
                         sh.set_volume(self.volume);
@@ -576,7 +595,7 @@ impl LgApp {
                 let rect = egui::Rect::from_center_size(avail.center(), Vec2::new(w as f32, h as f32) * scale);
                 ui.painter().image(tex.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
             } else {
-                let msg = if streaming { stream_status.as_str() } else { "Yayın kapalı — \"TV yayınını izle\" düğmesine basın" };
+                let msg = if streaming { stream_status.as_str() } else { L("Yayın kapalı — \"TV yayınını izle\" düğmesine basın", "Stream is off — press \"Watch TV\"") };
                 ui.painter().text(avail.center(), egui::Align2::CENTER_CENTER, msg, egui::FontId::proportional(18.0), Color32::GRAY);
             }
             if resp.double_clicked() {
@@ -624,7 +643,7 @@ fn main() -> eframe::Result<()> {
         Some("--kesif") | Some("--discover") => {
             let devs = discovery::discover(Duration::from_secs(3));
             if devs.is_empty() {
-                println!("TV bulunamadı");
+                println!("{}", L("TV bulunamadı", "No TV found"));
             }
             for d in devs {
                 println!("{}\t{}\t{}", d.ip, d.model, d.mac);
@@ -642,9 +661,15 @@ fn main() -> eframe::Result<()> {
         }
         _ => {}
     }
+    let cfg = load_config();
+    i18n::set_english(match cfg.lang.as_deref() {
+        Some("en") => true,
+        Some("tr") => false,
+        _ => i18n::detect_english(),
+    });
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("LG Kumanda")
+            .with_title(L("LG Kumanda", "LG Remote"))
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([800.0, 560.0]),
         ..Default::default()
