@@ -29,6 +29,8 @@ pub struct VideoFrame {
 pub struct StreamShared {
     pub frame: Mutex<Option<VideoFrame>>,
     pub frame_seq: AtomicU64,
+    /// Ses kartına yazılan örnek sayısı (tanı için)
+    pub audio_samples: AtomicU64,
     pub status: Mutex<String>,
     pub running: AtomicBool,
     pub stop: AtomicBool,
@@ -40,6 +42,7 @@ impl StreamShared {
         Arc::new(StreamShared {
             frame: Mutex::new(None),
             frame_seq: AtomicU64::new(0),
+            audio_samples: AtomicU64::new(0),
             status: Mutex::new(L("Başlatılıyor…", "Starting…").into()),
             running: AtomicBool::new(true),
             stop: AtomicBool::new(false),
@@ -172,7 +175,7 @@ pub fn test_play(playlist: &str, key: Vec<u8>, dur: Duration) -> Result<(u64, u6
     let res = play(&url, &shared, &(Arc::new(|| {}) as Arc<dyn Fn() + Send + Sync>));
     let _ = stopper.join();
     server.stop();
-    res.map(|_| (shared.frame_seq.load(Ordering::Relaxed), 0))
+    res.map(|_| (shared.frame_seq.load(Ordering::Relaxed), shared.audio_samples.load(Ordering::Relaxed)))
 }
 
 // ---------------------------------------------------------------------------
@@ -477,6 +480,7 @@ fn play_audio(rx: Receiver<(f64, u32, u16, Vec<i16>)>, shared: Arc<StreamShared>
                 Err(e) => {
                     if !warned {
                         eprintln!("{e}");
+                        shared.set_status(tr!("Yayında (ses açılamadı: {e})", "Live (audio unavailable: {e})"));
                         warned = true;
                     }
                     None
@@ -499,7 +503,10 @@ fn play_audio(rx: Receiver<(f64, u32, u16, Vec<i16>)>, shared: Arc<StreamShared>
                 *s = (*s as f32 * vol).clamp(-32768.0, 32767.0) as i16;
             }
         }
-        if o.write(&samples).is_err() {
+        let n = samples.len() as u64;
+        if o.write(&samples).is_ok() {
+            shared.audio_samples.fetch_add(n, Ordering::Relaxed);
+        } else {
             out = None;
         }
     }
@@ -523,7 +530,20 @@ fn audio_to_i16(frame: &ffmpeg::frame::Audio) -> Option<(u16, Vec<i16>)> {
         Sample::F64(t) => (8, t == Type::Planar, 4),
         _ => return None,
     };
-    let planes: Vec<&[u8]> = if planar { (0..ch).map(|c| frame.data(c)).collect() } else { vec![frame.data(0)] };
+    // Not: ffmpeg-next'in frame.data(i) işlevi i. düzlemin uzunluğunu linesize[i]'den alır;
+    // FFmpeg ise planar seste yalnızca linesize[0]'ı doldurur (tüm düzlemler aynı boyda).
+    // Bu yüzden düzlemleri linesize[0] ile kendimiz okuyoruz.
+    let raw = unsafe { frame.as_ptr() };
+    let plane_len = unsafe { (*raw).linesize[0] } as usize;
+    let nplanes = if planar { out_ch } else { 1 };
+    let mut planes: Vec<&[u8]> = Vec::with_capacity(nplanes);
+    for c in 0..nplanes {
+        let ptr = unsafe { (*raw).data[c] };
+        if ptr.is_null() {
+            return None;
+        }
+        planes.push(unsafe { std::slice::from_raw_parts(ptr, plane_len) });
+    }
     let mut out = Vec::with_capacity(n * out_ch);
     for s in 0..n {
         for c in 0..out_ch {
