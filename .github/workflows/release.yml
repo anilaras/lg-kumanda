@@ -94,7 +94,10 @@ jobs:
           $d = "lg-kumanda-windows-x86_64"
           New-Item -ItemType Directory $d | Out-Null
           Copy-Item target\release\lg-kumanda.exe, README.md, README.tr.md, LICENSE $d
-          Copy-Item "$env:FFMPEG_DIR\bin\*.dll" $d
+          # Yalnızca programın kullandığı FFmpeg DLL'leri (avdevice/avfilter gerekmiyor)
+          foreach ($lib in "avcodec", "avformat", "avutil", "swscale", "swresample") {
+            Copy-Item "$env:FFMPEG_DIR\bin\$lib-*.dll" $d
+          }
           if (Test-Path "$env:FFMPEG_DIR\LICENSE.txt") { Copy-Item "$env:FFMPEG_DIR\LICENSE.txt" "$d\FFMPEG-LICENSE.txt" }
           Get-ChildItem $d
           Compress-Archive -Path $d -DestinationPath "$d.zip"
