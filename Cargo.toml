@@ -1,0 +1,21 @@
+[package]
+name = "lg-kumanda"
+version = "0.1.0"
+edition = "2021"
+description = "LG NetCast (2012-2013) Smart TV kumandası ve canlı yayın izleyici"
+
+[dependencies]
+eframe = "0.32"
+ffmpeg-next = { version = "8", default-features = false, features = ["codec", "format", "software-scaling"] }
+ureq = "2"
+tiny_http = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+crc32fast = "1"
+libloading = "0.8"
+regex = "1"
+dirs = "6"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
